@@ -135,18 +135,21 @@ Same 98,304 validation rows, same 4,783,154 item catalogue, every arm scored by 
 the single true target is inside the items that arm names. `matched @ N_r` allows each arm
 the exact number of items the beam named on that row.
 
-| arm | items named / row | matched @ N_r | nDCG@N_r | MRR@10 | @ k=171 | @ k=192 | @ k=1000 | @ k=10000 | cost |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| **DiGR v2** | full catalogue | **13.9994%** | **0.04013** | **0.01742** | 13.8224% | 14.4989% | 27.6622% | 55.7058% | 1.8 min GPU |
-| coclick h20 | ~192 | 13.7034% | 0.03832 | 0.01539 | 13.5824% | 14.1825% | 25.3021% | 46.8882% | 43 s CPU |
-| coclick h10 | ~192 | 13.5518% | 0.03797 | 0.01529 | 13.4369% | 14.0371% | 24.8311% | — | 43 s CPU |
-| coclick h5 | ~192 | 12.9985% | 0.03673 | 0.01499 | 12.8621% | 13.4145% | 23.6176% | — | 43 s CPU |
-| **TIGER prefix, beam 20** | **192.2** | **12.5804%** | **0.03273** | **0.01238** | n/a † | n/a † | n/a | n/a | 46.6 min GPU |
-| **DiGR v1** (`4x256+731`) | full catalogue | **9.9284%** | **0.02840** | **0.01258** | 9.7636% | 10.2753% | 21.6003% | 49.7691% | 1.8 min GPU |
-| popularity | ~192 | 6.3070% | 0.01673 | 0.00648 | 6.2083% | 6.6060% | 14.7288% | 36.8215% | < 1 s CPU |
+| arm | items named / row | matched @ N_r | nDCG@N_r | MRR@10 | @ k=100 | @ k=171 | @ k=192 | @ k=1000 | @ k=10000 | cost |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| **DiGR v2** | full catalogue | **13.9994%** | **0.04013** | **0.01742** | 10.9182% | 13.8224% | 14.4989% | 27.6622% | 55.7058% | 1.8 min GPU |
+| coclick h20 | ~192 | 13.7034% | 0.03832 | 0.01539 | 10.9873% | 13.5824% | 14.1825% | 25.3021% | 46.8882% | 43 s CPU |
+| coclick h10 | ~192 | 13.5518% | 0.03797 | 0.01529 | 10.8531% | 13.4369% | 14.0371% | 24.8311% | — | 43 s CPU |
+| coclick h5 | ~192 | 12.9985% | 0.03673 | 0.01499 | 10.4492% | 12.8621% | 13.4145% | 23.6176% | — | 43 s CPU |
+| **TIGER prefix, beam 20** | **192.2** | **12.5804%** | **0.03273** | **0.01238** | n/a † | n/a † | n/a † | n/a | n/a | 46.6 min GPU |
+| **DiGR v1** (`4x256+731`) | full catalogue | **9.9284%** | **0.02840** | **0.01258** | 7.5094% | 9.7636% | 10.2753% | 21.6003% | 49.7691% | 1.8 min GPU |
+| popularity | ~192 | 6.3070% | 0.01673 | 0.00648 | 4.7862% | 6.2083% | 6.6060% | 14.7288% | 36.8215% | < 1 s CPU |
 
 `matched @ N_r`, `nDCG@N_r` and `MRR@10` are the three like-for-like columns. The `R@k`
-columns are comparable between the full-catalogue arms only.
+columns are comparable between the full-catalogue arms only. The `k=100` column is the shortest
+budget every full-catalogue arm can answer and is where the DiGR and co-click ranking inverts:
+co-click h20 leads there by 0.069 pp and DiGR leads by 171 items, which is the bracket §1.4
+tabulates.
 
 **† Why TIGER's `@k` columns are blank, and how its two filled cells were produced.** The beam
 ranks tuples, so a raw beam position is not an item position: its position 3 holds about 9.6
@@ -268,13 +271,16 @@ Reach per item named is not a constant, so the ranking inverts with the budget:
 | --- | --- |
 | 10 | co-click h20 (3.7069%) over DiGR (3.6570%) |
 | 100 | co-click h20 (10.9873%) over DiGR (10.9182%), 0.069 pp apart |
+| 171 | DiGR (13.8224%) over co-click h20 (13.5824%), 0.24 pp |
 | 192 | DiGR (14.4989%) over co-click (14.1825%) over TIGER (12.5804%) |
 | 1,000 | DiGR (27.6622%) over co-click (25.3021%), +9% |
 | 10,000 | DiGR (55.7058%) over co-click (46.8882%), +19% |
 
 There is no single winner between DiGR and co-click. Co-click leads at 10 and at 100 items by
-0.3 percentage points and 0.07, DiGR leads from 192 upward, and the gap widens with depth to 19%
-at 10,000. TIGER is a different case. After the conversion in §1.3 both arms are on the item
+0.3 percentage points and 0.07, DiGR leads by 171 items (13.8224% against 13.5824%) and the gap
+widens with depth to 19% at 10,000. So the crossing sits somewhere in the 100 to 171 interval and
+is bracketed rather than measured; every row of the table is a counted `R@k`, the crossing is not.
+TIGER is a different case. After the conversion in §1.3 both arms are on the item
 axis, where the beam measures 0.7741% at `R@1` and 2.5696% at `R@10` against DiGR's 1.0549% and
 3.6570%, so DiGR leads at both; and at the widest budget the beam's twenty blocks buy, 192
 items, the matched comparison is 13.9994% against 12.5804%. The two narrower budgets its blocks

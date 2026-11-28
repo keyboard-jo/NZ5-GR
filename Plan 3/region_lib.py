@@ -39,7 +39,7 @@ same accumulation with the sizes set to 1.
 from __future__ import annotations
 
 import math
-from typing import Dict, Iterable, List, Sequence, Tuple
+from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
 import numpy as np
 
@@ -177,16 +177,33 @@ def group_label(lo: int, hi: int) -> str:
 
 
 def summarise(item_rank: np.ndarray, region_rank: np.ndarray, g: np.ndarray,
-              ks: Iterable[int] = (1, 10, 100, 1000)) -> Dict[str, object]:
-    """The by-bucket-size table, plus the overall injective counterfactual.
+              ks: Iterable[int] = (1, 10, 100, 1000),
+              promote_rank: Optional[np.ndarray] = None) -> Dict[str, object]:
+    """The by-bucket-size table, plus the overall counterfactuals.
 
-    `region_rank` is what the SAME region scores would rank if every tuple held
-    exactly one item, so `recall_at(region_rank, k)` is the ceiling a finer
-    codebook could reach without changing a single score.
+    Three ranks, three conventions, all computed from the same scores:
+
+    * `item_rank`      - what the arm reports: the target's `topk` position, so it
+                         pays for every item in every tuple ranked above it AND for
+                         its own position inside its tuple.
+    * `promote_rank`   - `1 + #{items in tuples strictly above}`: the same tuples,
+                         same list length, same sizes, but the target is placed
+                         first inside its own tuple. This is the one to compare
+                         across models, because it changes nothing except the
+                         order inside a tie group that neither model can score.
+    * `region_rank`    - `1 + #{tuples strictly above}`: the tuples are treated as
+                         single items, i.e. an injective codebook. For DiGR this is
+                         the finer-codebook ceiling. It also silently shrinks a
+                         tuple-emitting model's list, so it is not the shared
+                         convention - `promote_rank` is.
     """
     item_rank = np.asarray(item_rank, dtype=np.int64)
     region_rank = np.asarray(region_rank, dtype=np.int64)
     g = np.asarray(g, dtype=np.int64)
+    if promote_rank is not None:
+        promote_rank = np.asarray(promote_rank, dtype=np.int64)
+        if promote_rank.shape != item_rank.shape:
+            raise ValueError("promote_rank and item_rank must have the same shape")
     ks = [int(k) for k in ks]
     if not (item_rank.shape == region_rank.shape == g.shape):
         raise ValueError("item_rank, region_rank and g must have the same shape")
@@ -210,6 +227,8 @@ def summarise(item_rank: np.ndarray, region_rank: np.ndarray, g: np.ndarray,
         for k in ks:
             r[f"item_r{k}"] = recall_at(item_rank[m], k)
             r[f"region_r{k}"] = recall_at(region_rank[m], k)
+            if promote_rank is not None:
+                r[f"promote_r{k}"] = recall_at(promote_rank[m], k)
         rows.append(r)
 
     out: Dict[str, object] = {
@@ -219,9 +238,17 @@ def summarise(item_rank: np.ndarray, region_rank: np.ndarray, g: np.ndarray,
         "inflated_share": float((item_rank > region_rank).mean()),
         "groups": rows,
     }
+    if promote_rank is not None:
+        out["promote_uncapped_rows"] = int((promote_rank > item_rank).sum())
     for k in ks:
         out[f"item_r{k}"] = recall_at(item_rank, k)
         out[f"region_r{k}"] = recall_at(region_rank, k)
+        if promote_rank is not None:
+            out[f"promote_r{k}"] = recall_at(promote_rank, k)
+            out[f"promote_gain_{k}"] = (
+                recall_at(promote_rank, k) / recall_at(item_rank, k)
+                if recall_at(item_rank, k) > 0 else float("nan")
+            )
         out[f"counterfactual_gain_{k}"] = (
             recall_at(region_rank, k) / recall_at(item_rank, k)
             if recall_at(item_rank, k) > 0 else float("nan")

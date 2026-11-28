@@ -48,13 +48,17 @@ they are not interchangeable:
   reproduces a `--dump_ranks` file exactly, which is what makes `--check_dump` a hard test
   rather than an approximate one.
 - `fav_item_rank` uses the generous convention, `1 + #{items scoring strictly higher}`. It is
-  a diagnostic only: every member of a tuple has a bit-identical score, so the generous
-  convention hands the target the first slot of its whole tie group while the evaluator
-  places it by catalogue index. The gap between the two is the price of collisions in the
-  metric itself, separate from the price in the loss.
+  reported as the **promote-first** column. Every member of a tuple has a bit-identical score,
+  so this hands the target the first slot of its whole tie group while the evaluator places it
+  by catalogue index. It is the **shared convention** for comparing arms: it changes nothing
+  but the order inside a tie group that neither model can score, so DiGR and a tuple-emitting
+  arm are measured on the same operation.
 
-Report `item_rank` beside published numbers and `fav_item_rank` only as the `1/g` bound.
-Mixing them across arms is the mistake `docs/evaluation.md` section 6 documents.
+Keep the three straight: `item_rank` is what the arm reports and the row you quote beside a
+published number; `fav_item_rank` (promote-first) is the cross-model comparison; `region_rank`
+(injective) is an upper bound that also shrinks a tuple-emitting arm's list, so it is not the
+shared convention. Mixing them across arms is the mistake `docs/evaluation.md` section 6
+documents.
 
 ## Run it
 
@@ -77,13 +81,40 @@ python "Plan 3/region_rank.py" --report_only ~/NZ5/ablation/region_rank_a.npz
 
 ## Read the output
 
+Measured on `digr_v2_sid2x8192_e3_sampled300k/best`, 2.0 min:
+
 ```
-    R@1     measured   1.0549%   injective ceiling   2.4270%   (2.30x, +1.37 pp)
+    R@1     measured   1.0549%   promote-first   1.2960% (1.23x)   injective   1.2889% (1.22x)
+    R@10    measured   3.6570%   promote-first   4.0171% (1.10x)   injective   5.0283% (1.37x)
+    R@100   measured  10.9182%   promote-first  11.1125% (1.02x)   injective  14.4185% (1.32x)
+    R@1000  measured  27.6622%   promote-first  27.7629% (1.00x)   injective  33.9783% (1.23x)
 ```
 
-`measured` is what the arm does. `injective ceiling` is the same tuple scores ranked as if
-every tuple held one item, so the gap between them is **all** the counting effect and
-nothing else.
+The tie cost splits into two parts and the smaller one is the one usually assumed. At
+`R@10`, putting the target first inside its own tuple is worth **1.10x**, and the rest of
+the way to the injective ceiling, `4.0171 -> 5.0283`, is worth a further **1.25x** because
+every tuple ranked above donates its whole size. So "DiGR cannot tell two items in a cell
+apart" is 10% of the effect; "a tuple above costs the size of that tuple" is 25%.
+
+`R@1` reads `promote 1.2960%` against `injective 1.2889%`, which is impossible in principle:
+zero items above and zero tuples above are the same event. The gap is 7 rows and comes from
+the exact-tie rows the run warns about, where two distinct tuples score bit-identically and
+the `topk` axis orders them by index while the strict count does not. Treat `R@1` as tie
+noise to six rows.
+
+`measured` is what the arm does. `promote-first` keeps the same tuples, the same list length
+and the same sizes, and only puts the target first inside its own tuple, which removes the
+intra-tuple part of the cost and leaves the counting part. `injective` treats every tuple as
+one item, i.e. an injective codebook: it removes both parts, so `5.0283 / 3.6570 = 1.37x` is
+the whole tie cost, at the price of also shrinking a tuple-emitting arm's list.
+
+**`promote-first` is per model, not across models.** It fixes the tie-break, but the count of
+items above still ranges over whatever that model proposed: for DiGR that is every item in the
+catalogue, for a beam it is only the items inside the twenty cells the beam itself named. At
+`R@1` a beam's `promote-first` is literally its `cover@1`, measured against nineteen rivals
+rather than three million, so putting it beside DiGR's reads as a large beam win that does not
+exist. Quote the decomposition within an arm, and compare arms on their measured numbers with
+the reach caveat.
 
 - ceiling near measured (gain under ~1.15x) means **scoring**. A finer SID is wasted effort;
   the item vector is what to change.

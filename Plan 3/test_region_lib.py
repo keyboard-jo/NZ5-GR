@@ -156,6 +156,32 @@ def test_summarise_refuses_ragged_input():
         R.summarise(np.array([1, 2]), np.array([1]), np.array([1, 1]))
 
 
+def test_promote_rank_is_reported_and_never_worse_than_measured():
+    # Four rows. Promote puts the target first in its own tuple, so on a row inside
+    # the kmax cap it can only improve on the measured rank, and it can never beat
+    # an injective codebook. At k=10 that gives a clean 50 / 75 / 100 ladder.
+    item = np.array([7, 12, 10_001, 3])
+    promote = np.array([4, 9, 3_000_000, 3])
+    region = np.array([2, 5, 8, 1])
+    g = np.array([4, 3, 4, 1])
+    s = R.summarise(item, region, g, ks=(1, 10), promote_rank=promote)
+    assert s["item_r10"] == pytest.approx(0.50)
+    assert s["promote_r10"] == pytest.approx(0.75)
+    assert s["region_r10"] == pytest.approx(1.00)
+    assert s["promote_gain_10"] == pytest.approx(1.5)
+    # A row past the kmax+1 cap cannot be a hit at any k under the cap, even when
+    # its uncapped promote rank sits numerically above the capped measured rank.
+    assert s["promote_uncapped_rows"] == 1
+    # Omitting it must keep the old shape, so an older npz still reports.
+    assert "promote_r10" not in R.summarise(item, region, g, ks=(10,))
+
+
+def test_summarise_refuses_a_ragged_promote_rank():
+    with pytest.raises(ValueError):
+        R.summarise(np.array([1, 2]), np.array([1, 2]), np.array([1, 1]),
+                    (10,), promote_rank=np.array([1]))
+
+
 def test_verdict_names_counting_when_injective_ranking_recovers_the_head():
     s = {"counterfactual_gain_1": 2.30, "counterfactual_gain_10": 1.56}
     assert R.verdict(s).startswith("counting")

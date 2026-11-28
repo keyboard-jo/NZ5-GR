@@ -160,18 +160,33 @@ def print_table(summary: Dict[str, object], logger) -> None:
         line += f"  {row['inflation']:>9.1f}"
         logger.info(line)
     logger.info("-" * 96)
-    logger.info("  item R@k is measured. inj R@k is the SAME tuple scores ranked as "
-                "if every tuple held one item,")
-    logger.info("  i.e. what an injective codebook would reach without improving a "
-                "single score.")
+    logger.info("  item R@k is measured: the target's topk position, so it pays for "
+                "every item in the tuples above it AND for its")
+    logger.info("  own place inside its tuple. promote-first keeps the same tuples "
+                "and list length but puts the target first in its own")
+    logger.info("  tuple, which is the one convention comparable across models: "
+                "DiGR pays the tie-break by catalogue index, a tuple-emitting")
+    logger.info("  arm cannot score inside a tuple at all. inj treats each tuple as "
+                "one item, i.e. an injective codebook; for DiGR that is")
+    logger.info("  the finer-codebook ceiling, but it silently shrinks a "
+                "tuple-emitting arm's list, so it is not the shared convention.")
     logger.info("-" * 96)
     for k in ks:
         item = float(summary[f"item_r{k}"])
         inj = float(summary[f"region_r{k}"])
         gain = float(summary[f"counterfactual_gain_{k}"])
-        logger.info(f"    R@{k:<5d} measured {100 * item:8.4f}%   "
-                    f"injective ceiling {100 * inj:8.4f}%   "
-                    f"({gain:.2f}x, +{100 * (inj - item):.2f} pp)")
+        gain_s = f"{gain:.2f}x" if math.isfinite(gain) else "n/a"
+        if f"promote_r{k}" in summary:
+            pro = float(summary[f"promote_r{k}"])
+            pg = float(summary[f"promote_gain_{k}"])
+            pg_s = f"{pg:.2f}x" if math.isfinite(pg) else "n/a"
+            logger.info(f"    R@{k:<5d} measured {100 * item:8.4f}%   "
+                        f"promote-first {100 * pro:8.4f}% ({pg_s})   "
+                        f"injective {100 * inj:8.4f}% ({gain_s})")
+        else:
+            logger.info(f"    R@{k:<5d} measured {100 * item:8.4f}%   "
+                        f"injective ceiling {100 * inj:8.4f}%   "
+                        f"({gain_s}, +{100 * (inj - item):.2f} pp)")
     logger.info("-" * 96)
 
 
@@ -461,7 +476,8 @@ def run(cli: argparse.Namespace, logger) -> Dict[str, object]:
         logger.warning(f"  note: {msg} Explained by exact ties between distinct "
                        "tuples, which the two `topk` calls order differently.")
 
-    summary = RL.summarise(item_rank, region_rank, g, cli.ks)
+    summary = RL.summarise(item_rank, region_rank, g, cli.ks,
+                           promote_rank=fav_item_rank)
     return {
         "summary": summary,
         "item_rank": item_rank,
@@ -489,7 +505,9 @@ def main() -> int:
 
     if cli.report_only:
         z = np.load(cli.report_only)
-        summary = RL.summarise(z["item_rank"], z["region_rank"], z["g"], cli.ks)
+        summary = RL.summarise(z["item_rank"], z["region_rank"], z["g"], cli.ks,
+                               promote_rank=z["fav_item_rank"]
+                               if "fav_item_rank" in z.files else None)
         logger.info(f"  re-analysing {cli.report_only} "
                     f"({int(z['n_rows']):,} rows, SID {z['sid_sizes'].tolist()})")
         report(summary, logger)
